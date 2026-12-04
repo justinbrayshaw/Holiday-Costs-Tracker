@@ -49,11 +49,16 @@ Choose whichever option suits you best—both work on **Windows, macOS, and Linu
 
 ### Prerequisites
 
-* **Getting the code:** [Git](https://git-scm.com/downloads) *(or click **Code → Download ZIP** on GitHub and unzip it—no Git required)*.
-* **For Option A (Local Node.js):** [Node.js](https://nodejs.org/) **20.12+** (LTS 20 or 22 recommended; includes `npm` and installs prebuilt SQLite binaries—no separate database server required).
-* **For Option B (Docker Compose):** [Docker](https://docs.docker.com/get-docker/) with **Docker Compose** (e.g. **Docker Desktop** on Windows/macOS, or Docker Engine + Compose plugin on Linux/Raspberry Pi)—no Node.js installation required.
+* **A terminal to run commands:**
+  * **Windows:** Open **PowerShell** or **Windows Terminal** from the Start menu *(all `cp`, `mkdir`, and `npm` commands below work directly in PowerShell—you do not need Linux or WSL)*.
+  * **macOS / Linux:** Open **Terminal**.
+* **Getting the code:** Install [Git](https://git-scm.com/downloads), **or** skip Git completely by clicking the green **Code → Download ZIP** button at the top of this page and extracting the folder anywhere on your PC. *(If you use the ZIP, open the extracted folder, right-click empty space inside it, and pick **Open in Terminal** on Windows 11—or type `cd "C:\path\to\Holiday-Costs-Tracker"` in PowerShell—then skip the `git clone` and `cd` lines below.)*
+* **For Option A (Local Node.js — simplest for a single PC):** Install [Node.js](https://nodejs.org/) **20.12+** (choose the **LTS** installer—version 20 or 22). This includes `npm` and installs SQLite automatically; no separate database server is required.
+* **For Option B (Docker Compose — best for always-on hosting):** Install [Docker](https://docs.docker.com/get-docker/) with **Docker Compose** (e.g. **Docker Desktop** on Windows/macOS, or Docker Engine + Compose plugin on Linux/Raspberry Pi). No Node.js installation is needed.
 
 ### Option A: Try the Demo Locally (Node.js — fastest)
+
+Open **PowerShell** (Windows) or **Terminal** (macOS/Linux) and run:
 
 ```bash
 git clone https://github.com/justinbrayshaw/Holiday-Costs-Tracker.git
@@ -64,45 +69,52 @@ npm run build      # Builds the React frontend into ./dist
 npm start          # Starts the app on http://localhost:3001
 ```
 
-Open **[http://localhost:3001](http://localhost:3001)** and sign in with the dev credentials:
+Leave that PowerShell/Terminal window open while using the app, then open **[http://localhost:3001](http://localhost:3001)** in your browser and sign in with the demo credentials:
 * **Access ID:** `holiday-admin`
 * **Passphrase:** `dev-password`
 
-To start fresh with a **blank live database** (no demo rows):
-```bash
-cp .env.example .env      # On Windows CMD use: copy .env.example .env (then edit credentials)
-npm run db:init-live
-npm run build
-npm start
-```
+> **Stopping & starting later:** Press **`Ctrl + C`** in the PowerShell/Terminal window to stop the server. Next time you want to open the app, just open PowerShell/Terminal in the project folder and run `npm start` (you don't need to re-run `npm install` or `npm run build`).
+
+To start fresh with your own **blank live database** (instead of the demo data):
+1. Copy the template config file:
+   ```bash
+   cp .env.example .env
+   ```
+2. Open `.env` in **Notepad** (Windows) or **TextEdit** (macOS) and change `APP_USERNAME`, `APP_PASSWORD`, and `SESSION_SECRET` *(make sure your editor saves the file as `.env`, not `.env.txt`)*.
+3. Initialise the empty database, build, and start:
+   ```bash
+   npm run db:init-live
+   npm run build
+   npm start
+   ```
 
 ### Option B: Run with Docker Compose (Recommended for Self-Hosting)
 
 Works out of the box on **Docker Desktop (Windows/macOS)**, **Raspberry Pi (arm64)**, and **Linux VPS (amd64)**.
 
-1. **Clone and create a persistent data folder:**
+1. **Download the code and create a persistent data folder** (in PowerShell / Terminal):
    ```bash
    git clone https://github.com/justinbrayshaw/Holiday-Costs-Tracker.git
    cd Holiday-Costs-Tracker
    mkdir -p data
    ```
-   *(On Linux / Raspberry Pi, set ownership for the container user: `sudo chown -R 1000:1000 data`)*
+   *(On Windows PowerShell, `mkdir data` works too. On Linux / Raspberry Pi, set ownership for the container user: `sudo chown -R 1000:1000 data`.)*
 
-2. **Create your `.env` file:**
+2. **Create and edit your `.env` file:**
    ```bash
    cp .env.example .env
    ```
-   Edit `.env` and set:
+   Open `.env` in any text editor (e.g. Notepad on Windows or `nano .env` on Linux) and set:
    * `APP_USERNAME` — your chosen Access ID
    * `APP_PASSWORD` — your strong passphrase
-   * `SESSION_SECRET` — a random 32+ character string (generate with `openssl rand -hex 32` or `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`)
+   * `SESSION_SECRET` — a random 32+ character string (generate one in PowerShell/Terminal with `openssl rand -hex 32` or `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`, or paste a long random password from a password manager)
    * `COOKIE_SECURE=false` for local testing over `http://localhost:3001` *(switch to `COOKIE_SECURE=true` once served over HTTPS)*
 
-3. **Build and start:**
+3. **Build and start the container** *(make sure Docker Desktop is running first on Windows/macOS)*:
    ```bash
    docker compose up -d --build
    ```
-   Open **[http://localhost:3001](http://localhost:3001)** and sign in with the credentials from `.env`.
+   Open **[http://localhost:3001](http://localhost:3001)** and sign in with the credentials from `.env`. Because `-d` runs it in the background, you can safely close PowerShell/Terminal once it finishes starting.
 
 > **Self-hosting note:** This app is designed to be self-hosted—you bring your own hosting, HTTPS termination, and access controls. See **[docs/self-hosting.md](./docs/self-hosting.md)** for full instructions covering Raspberry Pi, VPS, HTTPS reverse proxies / Cloudflare Tunnel, Tailscale, automated backups, and safe updates.
 

@@ -8,8 +8,9 @@ The container runs with a hardened runtime profile (`read_only: true`, `cap_drop
 
 ## Prerequisites
 
-* **Getting the code:** [Git](https://git-scm.com/downloads) *(or download & extract the ZIP directly from GitHub)*.
-* **For Option 1 (Docker Compose):** [Docker](https://docs.docker.com/get-docker/) + **Docker Compose** (Docker Desktop on Windows/macOS, or Docker Engine + Compose plugin on Linux/Raspberry Pi). No Node.js installation is needed on the host.
+* **A terminal:** On Windows, open **PowerShell** or **Windows Terminal** from the Start menu (commands like `cp`, `mkdir`, `npm`, and `docker compose` work directly in PowerShell—no WSL needed). On macOS/Linux, open **Terminal**.
+* **Getting the code:** [Git](https://git-scm.com/downloads) *(or click **Code → Download ZIP** on GitHub, unzip it, and open PowerShell/Terminal inside the extracted folder)*.
+* **For Option 1 (Docker Compose):** [Docker](https://docs.docker.com/get-docker/) + **Docker Compose** (**Docker Desktop** on Windows/macOS, or Docker Engine + Compose plugin on Linux/Raspberry Pi). No Node.js installation is needed on the host.
 * **For Option 2 (Native Node.js):** [Node.js](https://nodejs.org/) **20.12+** (LTS 20 or 22 recommended; includes `npm` and prebuilt SQLite binaries—no separate database server required).
 
 ---
