@@ -1,0 +1,200 @@
+{
+  "settings": {
+    "starting_balance_pence": 250000,
+    "starting_balance_date": "2026-08-01",
+    "low_balance_warning_pence": 50000,
+    "default_horizon_months": 60
+  },
+  "holidays": [
+    {
+      "name": "2026 Sunnyville",
+      "destination": "Sunnyville, Portugal",
+      "start_date": "2026-09-10",
+      "end_date": "2026-09-17",
+      "status": "Completed",
+      "notes": "Autumn break"
+    },
+    {
+      "name": "2027 Alpine Lakes",
+      "destination": "Lake Bled, Slovenia",
+      "start_date": "2027-05-20",
+      "end_date": "2027-05-27",
+      "status": "Booked",
+      "notes": "Spring hiking trip"
+    },
+    {
+      "name": "2027 Island Escape",
+      "destination": "Mallorca, Spain",
+      "start_date": "2027-10-08",
+      "end_date": "2027-10-15",
+      "status": "Planned",
+      "notes": "What-if autumn getaway"
+    },
+    {
+      "name": "2026 Cancelled City Break",
+      "destination": "Brussels, Belgium",
+      "start_date": "2026-11-18",
+      "end_date": "2026-11-21",
+      "status": "Cancelled",
+      "notes": "Cancelled due to schedule clash"
+    }
+  ],
+  "expenses": [
+    {
+      "holiday_name": "2026 Sunnyville",
+      "category": "Flights",
+      "description": "Return flights",
+      "estimated_cost_pence": null,
+      "cost_pence": 34500,
+      "is_paid": 1,
+      "estimated_due_date": "2026-09-01",
+      "date_paid": "2026-08-25",
+      "notes": "Paid credit card early"
+    },
+    {
+      "holiday_name": "2026 Sunnyville",
+      "category": "Hotels",
+      "description": "Boutique Hotel (7 nights)",
+      "estimated_cost_pence": null,
+      "cost_pence": 98000,
+      "is_paid": 1,
+      "estimated_due_date": "2026-09-10",
+      "date_paid": "2026-09-10",
+      "notes": ""
+    },
+    {
+      "holiday_name": "2026 Sunnyville",
+      "category": "Travel Money",
+      "description": "Spending money",
+      "estimated_cost_pence": 70000,
+      "cost_pence": 61250,
+      "is_paid": 1,
+      "estimated_due_date": "2026-09-17",
+      "date_paid": "2026-09-17",
+      "notes": "Came in under estimate"
+    },
+    {
+      "holiday_name": "2027 Alpine Lakes",
+      "category": "Hotels",
+      "description": "Hotel deposit",
+      "estimated_cost_pence": null,
+      "cost_pence": 25000,
+      "is_paid": 1,
+      "estimated_due_date": "2026-11-01",
+      "date_paid": "2026-10-24",
+      "notes": "25% deposit on credit card"
+    },
+    {
+      "holiday_name": "2027 Alpine Lakes",
+      "category": "Hotels",
+      "description": "Hotel remaining balance",
+      "estimated_cost_pence": null,
+      "cost_pence": 75000,
+      "is_paid": 0,
+      "estimated_due_date": "2027-05-01",
+      "date_paid": null,
+      "notes": "Payable on arrival"
+    },
+    {
+      "holiday_name": "2027 Alpine Lakes",
+      "category": "Travel Money",
+      "description": "Estimated spending money",
+      "estimated_cost_pence": 80000,
+      "cost_pence": 80000,
+      "is_paid": 0,
+      "estimated_due_date": "2027-05-20",
+      "date_paid": null,
+      "notes": ""
+    },
+    {
+      "holiday_name": "2027 Island Escape",
+      "category": "Flights",
+      "description": "Estimated flights",
+      "estimated_cost_pence": 45000,
+      "cost_pence": 45000,
+      "is_paid": 0,
+      "estimated_due_date": "2027-04-01",
+      "date_paid": null,
+      "notes": ""
+    },
+    {
+      "holiday_name": "2027 Island Escape",
+      "category": "Hotels",
+      "description": "Estimated villa",
+      "estimated_cost_pence": 160000,
+      "cost_pence": 160000,
+      "is_paid": 0,
+      "estimated_due_date": "2027-09-01",
+      "date_paid": null,
+      "notes": ""
+    },
+    {
+      "holiday_name": "2026 Cancelled City Break",
+      "category": "Flights",
+      "description": "Non-refundable flights",
+      "estimated_cost_pence": null,
+      "cost_pence": 14000,
+      "is_paid": 1,
+      "estimated_due_date": "2026-10-01",
+      "date_paid": "2026-09-28",
+      "notes": "Sunk cost"
+    },
+    {
+      "holiday_name": "2026 Cancelled City Break",
+      "category": "Hotels",
+      "description": "Pay-at-hotel booking (never charged)",
+      "estimated_cost_pence": null,
+      "cost_pence": 42000,
+      "is_paid": 0,
+      "estimated_due_date": "2026-11-18",
+      "date_paid": null,
+      "notes": "Excluded because holiday is cancelled"
+    },
+    {
+      "holiday_name": null,
+      "category": "Classes / Tuition",
+      "description": "Evening language classes",
+      "estimated_cost_pence": 30000,
+      "cost_pence": 28500,
+      "is_paid": 0,
+      "estimated_due_date": "2026-12-01",
+      "date_paid": null,
+      "notes": "Non-holiday expense funded from holiday pot"
+    }
+  ],
+  "savings_contributions": [
+    {
+      "effective_from": "2026-09-01",
+      "monthly_amount_pence": 80000,
+      "notes": "Initial monthly saving"
+    },
+    {
+      "effective_from": "2026-12-01",
+      "monthly_amount_pence": 90000,
+      "notes": "Winter increase"
+    }
+  ],
+  "adjustments": [
+    {
+      "adjustment_date": "2026-08-31",
+      "type": "Interest",
+      "amount_pence": 412,
+      "description": "August bank interest",
+      "notes": ""
+    },
+    {
+      "adjustment_date": "2026-09-30",
+      "type": "Interest",
+      "amount_pence": 385,
+      "description": "September bank interest",
+      "notes": ""
+    },
+    {
+      "adjustment_date": "2026-10-15",
+      "type": "Top-up / Bonus",
+      "amount_pence": 25000,
+      "description": "Extra bonus transfer",
+      "notes": ""
+    }
+  ]
+}

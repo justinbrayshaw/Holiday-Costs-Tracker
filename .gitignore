@@ -1,0 +1,40 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+dist/
+build/
+
+# Environment variables & secrets (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+rclone.conf
+docker-compose.override.yml
+
+# Databases & local live data (NEVER COMMIT LIVE DATA)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data/*
+!data/seeds/
+!data/seeds/**
+backups/
+
+# Spreadsheets / Data Exports (Prevent accidental personal data commits)
+*.xlsx
+*.xls
+*.csv
+
+# Logs & OS files
+logs/
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+desktop.ini

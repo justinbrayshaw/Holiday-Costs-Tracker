@@ -1,0 +1,38 @@
+{
+  "currency": {
+    "code": "GBP",
+    "symbol": "£",
+    "locale": "en-GB"
+  },
+  "dateFormat": "DD/MM/YYYY",
+  "projection": {
+    "defaultHorizonMonths": 60,
+    "minHorizonMonths": 1,
+    "maxHorizonMonths": 120
+  },
+  "expenseCategories": [
+    "Flights",
+    "Hotels",
+    "Travel Money",
+    "Boat Charter",
+    "Car Hire",
+    "Insurance",
+    "Activities",
+    "Airport Transfers",
+    "Classes / Tuition",
+    "Other"
+  ],
+  "holidayStatuses": [
+    "Planned",
+    "Booked",
+    "Completed",
+    "Cancelled"
+  ],
+  "adjustmentTypes": [
+    "Interest",
+    "Top-up / Bonus",
+    "Refund",
+    "Bank Reconciliation",
+    "Other"
+  ]
+}

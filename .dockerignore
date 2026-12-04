@@ -1,0 +1,17 @@
+node_modules
+dist
+.git
+.gitignore
+.env
+.env.*
+rclone.conf
+data/*.db
+data/*.db-*
+data/*.sqlite*
+data/backups
+backups
+tests
+*.log
+*.xlsx
+*.xls
+*.csv
