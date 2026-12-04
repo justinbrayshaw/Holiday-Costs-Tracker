@@ -47,9 +47,13 @@ Planning multiple trips over several years gets messy quickly in a spreadsheet�
 
 Choose whichever option suits you best—both work on **Windows, macOS, and Linux**.
 
-### Option A: Try the Demo Locally (Node.js — fastest)
+### Prerequisites
 
-Requires **Node.js 20.12+** (LTS 20 or 22 recommended).
+* **Getting the code:** [Git](https://git-scm.com/downloads) *(or click **Code → Download ZIP** on GitHub and unzip it—no Git required)*.
+* **For Option A (Local Node.js):** [Node.js](https://nodejs.org/) **20.12+** (LTS 20 or 22 recommended; includes `npm` and installs prebuilt SQLite binaries—no separate database server required).
+* **For Option B (Docker Compose):** [Docker](https://docs.docker.com/get-docker/) with **Docker Compose** (e.g. **Docker Desktop** on Windows/macOS, or Docker Engine + Compose plugin on Linux/Raspberry Pi)—no Node.js installation required.
+
+### Option A: Try the Demo Locally (Node.js — fastest)
 
 ```bash
 git clone https://github.com/justinbrayshaw/Holiday-Costs-Tracker.git
@@ -66,7 +70,7 @@ Open **[http://localhost:3001](http://localhost:3001)** and sign in with the dev
 
 To start fresh with a **blank live database** (no demo rows):
 ```bash
-cp .env.example .env      # Edit APP_USERNAME, APP_PASSWORD, and SESSION_SECRET
+cp .env.example .env      # On Windows CMD use: copy .env.example .env (then edit credentials)
 npm run db:init-live
 npm run build
 npm start
