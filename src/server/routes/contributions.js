@@ -23,10 +23,12 @@ function validateContributionInput(body) {
 /**
  * Creates the `/api/contributions` CRUD router.
  */
-export function createContributionsRouter({ db }) {
+export function createContributionsRouter({ db: fallbackDb = null } = {}) {
   const router = express.Router();
+  const getDb = (req) => req.db || fallbackDb;
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    const db = getDb(req);
     const rows = db
       .prepare('SELECT * FROM savings_contributions ORDER BY effective_from ASC, id ASC')
       .all();
@@ -34,6 +36,7 @@ export function createContributionsRouter({ db }) {
   });
 
   router.post('/', (req, res) => {
+    const db = getDb(req);
     const { effectiveFrom, monthlyAmountPence, notes } = validateContributionInput(req.body);
 
     try {
@@ -60,6 +63,7 @@ export function createContributionsRouter({ db }) {
   });
 
   router.put('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'contribution ID');
     const existing = db.prepare('SELECT id FROM savings_contributions WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Contribution rule not found');
@@ -84,6 +88,7 @@ export function createContributionsRouter({ db }) {
   });
 
   router.delete('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'contribution ID');
     const info = db.prepare('DELETE FROM savings_contributions WHERE id = ?').run(id);
     if (info.changes === 0) throw new HttpError(404, 'Contribution rule not found');

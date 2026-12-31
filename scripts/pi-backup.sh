@@ -8,7 +8,7 @@
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-ENV_FILE="${APP_DIR}/.env"
+ENV_FILE="${ENV_FILE:-${APP_DIR}/.env}"
 
 read_env_var() {
   local key="$1"
@@ -17,6 +17,8 @@ read_env_var() {
   fi
 }
 
+AUTH_MODE="${AUTH_MODE:-$(read_env_var AUTH_MODE)}"
+AUTH_MODE="${AUTH_MODE:-passphrase}"
 CONTAINER_NAME="${CONTAINER_NAME:-holiday-costs-tracker}"
 BACKUP_HOST_DIR="${BACKUP_HOST_DIR:-${APP_DIR}/data/backups}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-30}"
@@ -46,8 +48,14 @@ if [[ -n "${RCLONE_REMOTE}" ]]; then
     TARGET_REMOTE="${TARGET_REMOTE}:"
   fi
 
-  rclone "${RCLONE_ARGS[@]}" sync "${BACKUP_HOST_DIR}" "${TARGET_REMOTE}" \
-    --include "holiday-tracker-*.db" \
-    --create-empty-src-dirs
+  if [[ "${AUTH_MODE}" == "cloudflare" ]]; then
+    rclone "${RCLONE_ARGS[@]}" sync "${BACKUP_HOST_DIR}" "${TARGET_REMOTE}" \
+      --include "*.db" \
+      --create-empty-src-dirs
+  else
+    rclone "${RCLONE_ARGS[@]}" sync "${BACKUP_HOST_DIR}" "${TARGET_REMOTE}" \
+      --include "holiday-tracker-*.db" \
+      --create-empty-src-dirs
+  fi
   echo "Synced backups to ${TARGET_REMOTE}"
 fi

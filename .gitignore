@@ -11,8 +11,10 @@ build/
 .env
 .env.*
 !.env.example
+!.env.friends.example
 rclone.conf
 docker-compose.override.yml
+docker-compose.friends.override.yml
 
 # Databases & local live data (NEVER COMMIT LIVE DATA)
 *.db
@@ -24,6 +26,7 @@ docker-compose.override.yml
 data/*
 !data/seeds/
 !data/seeds/**
+data-friends/
 backups/
 
 # Spreadsheets / Data Exports (Prevent accidental personal data commits)

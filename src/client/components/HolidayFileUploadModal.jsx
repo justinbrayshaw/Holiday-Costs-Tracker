@@ -11,8 +11,9 @@ const VIDEO_EXTS = new Set(['.mp4', '.m4v', '.mov', '.webm']);
 const DOC_EXTS = new Set(['.pdf']);
 const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 
-const ACCEPT_ATTR =
+const ACCEPT_ALL =
   '.mp4,.m4v,.mov,.webm,.pdf,.jpg,.jpeg,.png,.webp,video/mp4,video/webm,video/quicktime,application/pdf,image/jpeg,image/png,image/webp';
+const ACCEPT_DOCS_IMAGES = '.pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp';
 
 function getFileExtension(name) {
   const idx = String(name || '').lastIndexOf('.');
@@ -43,6 +44,8 @@ export default function HolidayFileUploadModal({
   onClose,
   holiday,
   existingFiles = [],
+  allowVideoUploads = true,
+  uploadQuotaBytes = null,
   onUploaded,
 }) {
   const inputRef = useRef(null);
@@ -91,10 +94,12 @@ export default function HolidayFileUploadModal({
     setError('');
     if (!file) return;
     const meta = classifyFileByExt(file.name);
-    if (!meta) {
+    if (!meta || (!allowVideoUploads && meta.kind === 'video')) {
       setSelectedFile(null);
       setError(
-        'Unsupported file type. Allowed: MP4, WebM, MOV videos; PDF documents; JPG, PNG, WebP images.'
+        allowVideoUploads
+          ? 'Unsupported file type. Allowed: MP4, WebM, MOV videos; PDF documents; JPG, PNG, WebP images.'
+          : 'Unsupported file type. Allowed: PDF documents and JPG, PNG, or WebP images.'
       );
       return;
     }
@@ -174,7 +179,7 @@ export default function HolidayFileUploadModal({
         <input
           ref={inputRef}
           type="file"
-          accept={ACCEPT_ATTR}
+          accept={allowVideoUploads ? ACCEPT_ALL : ACCEPT_DOCS_IMAGES}
           onChange={handleFileChange}
           disabled={uploading}
           className="hidden"
@@ -196,10 +201,15 @@ export default function HolidayFileUploadModal({
         >
           <UploadIcon className="h-7 w-7 text-teal-600 dark:text-teal-400" />
           <p className="mt-2 text-sm font-medium text-slate-800 dark:text-slate-200">
-            Drop a video, PDF, or image here
+            {allowVideoUploads
+              ? 'Drop a video, PDF, or image here'
+              : 'Drop a PDF or image here'}
           </p>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Videos (MP4, WebM, MOV · max 90 MB) · PDFs &amp; Images (JPG, PNG, WebP · max 20 MB)
+            {allowVideoUploads
+              ? 'Videos (MP4, WebM, MOV · max 90 MB) · PDFs & Images (JPG, PNG, WebP · max 20 MB)'
+              : 'PDFs & Images (JPG, PNG, WebP · max 20 MB each)'}
+            {uploadQuotaBytes ? ` · Household limit ${Math.round(uploadQuotaBytes / (1024 * 1024))} MB` : ''}
           </p>
           <button
             type="button"

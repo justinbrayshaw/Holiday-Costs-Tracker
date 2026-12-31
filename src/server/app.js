@@ -4,6 +4,11 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createRequireAuth } from './middleware/auth.js';
+import {
+  createCloudflareAuthMiddleware,
+  createCloudflareIdentityResolver,
+} from './middleware/cfAccessAuth.js';
+import { createAdminRouter } from './routes/admin.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createHolidaysRouter } from './routes/holidays.js';
 import { createExpensesRouter } from './routes/expenses.js';
@@ -15,6 +20,12 @@ import { createBackupsRouter } from './routes/backups.js';
 import { createActivityRouter } from './routes/activity.js';
 import { createFxRouter } from './routes/fx.js';
 import { resolveUploadsDir } from './services/holidayFilesStorage.js';
+import {
+  normalizeTeamDomain,
+  resolveAllowVideoUploads,
+  resolveAuthMode,
+  resolveUploadQuotaBytes,
+} from './utils/config.js';
 import { HttpError } from './utils/validation.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -78,25 +89,61 @@ function resolveCookieSecureDefault() {
  * Builds and configures the Express application instance for production or testing.
  */
 export function createApp({
-  db,
+  db = null,
+  authMode = resolveAuthMode(),
+  registryDb = null,
+  householdManager = null,
+  cfAccessTeamDomain = process.env.CF_ACCESS_TEAM_DOMAIN || '',
+  cfAccessAud = process.env.CF_ACCESS_AUD || '',
+  verifyCloudflareJwt = null,
+  devUserEmail = process.env.DEV_USER_EMAIL || '',
+  allowVideoUploads = undefined,
+  uploadQuotaBytes = undefined,
   sessionSecret = process.env.SESSION_SECRET || 'dev-insecure-session-secret-change-me',
   cookieSecure = resolveCookieSecureDefault(),
   distDir = DEFAULT_DIST_DIR,
   uploadsDir = null,
   loginRateLimitOptions = {},
 } = {}) {
-  if (!db) {
-    throw new Error('createApp requires a SQLite db instance');
-  }
-  if (
-    process.env.NODE_ENV === 'production' &&
-    (typeof sessionSecret !== 'string' ||
-      sessionSecret.trim().length < 32 ||
-      INSECURE_SESSION_SECRETS.has(sessionSecret.trim()))
-  ) {
-    throw new Error(
-      'SESSION_SECRET must be set to a random string of at least 32 characters in production'
-    );
+  const normalizedAuthMode = resolveAuthMode(authMode);
+  const effectiveAllowVideoUploads =
+    allowVideoUploads !== undefined
+      ? Boolean(allowVideoUploads)
+      : resolveAllowVideoUploads(process.env.ALLOW_VIDEO_UPLOADS, normalizedAuthMode);
+  const effectiveUploadQuotaBytes =
+    uploadQuotaBytes !== undefined
+      ? uploadQuotaBytes
+      : resolveUploadQuotaBytes(process.env.HOUSEHOLD_UPLOAD_QUOTA_MB, normalizedAuthMode);
+
+  const isProd = process.env.NODE_ENV === 'production';
+
+  if (normalizedAuthMode === 'cloudflare') {
+    if (!registryDb || !householdManager) {
+      throw new Error(
+        'createApp in cloudflare mode requires registryDb and householdManager instances'
+      );
+    }
+    const normalizedTeamDomain = normalizeTeamDomain(cfAccessTeamDomain);
+    const trimmedAud = String(cfAccessAud || '').trim();
+    if (isProd && (!normalizedTeamDomain || !trimmedAud)) {
+      throw new Error(
+        'CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD must be set in production when AUTH_MODE=cloudflare'
+      );
+    }
+  } else {
+    if (!db) {
+      throw new Error('createApp requires a SQLite db instance');
+    }
+    if (
+      isProd &&
+      (typeof sessionSecret !== 'string' ||
+        sessionSecret.trim().length < 32 ||
+        INSECURE_SESSION_SECRETS.has(sessionSecret.trim()))
+    ) {
+      throw new Error(
+        'SESSION_SECRET must be set to a random string of at least 32 characters in production'
+      );
+    }
   }
 
   const app = express();
@@ -135,28 +182,89 @@ export function createApp({
 
   app.use('/api', csrfGuard);
 
+  const cloudflareResolver =
+    normalizedAuthMode === 'cloudflare'
+      ? createCloudflareIdentityResolver({
+          registryDb,
+          householdManager,
+          teamDomain: cfAccessTeamDomain,
+          audience: cfAccessAud,
+          verifyJwt: verifyCloudflareJwt,
+          devUserEmail,
+          isProd,
+        })
+      : null;
+
   app.use(
     '/api/auth',
-    createAuthRouter({ db, sessionSecret, cookieSecure, loginRateLimitOptions })
+    createAuthRouter({
+      db,
+      sessionSecret,
+      cookieSecure,
+      loginRateLimitOptions,
+      authMode: normalizedAuthMode,
+      cloudflareResolver,
+      allowVideoUploads: effectiveAllowVideoUploads,
+      uploadQuotaBytes: effectiveUploadQuotaBytes,
+    })
   );
 
-  const requireAuth = createRequireAuth(db, sessionSecret);
-  app.use('/api', requireAuth);
+  const resolvedUploadsDir =
+    normalizedAuthMode === 'passphrase' ? resolveUploadsDir(db, uploadsDir) : null;
 
-  const resolvedUploadsDir = resolveUploadsDir(db, uploadsDir);
+  if (normalizedAuthMode === 'cloudflare') {
+    app.use('/api', createCloudflareAuthMiddleware(cloudflareResolver));
+  } else {
+    const requireAuth = createRequireAuth(db, sessionSecret);
+    app.use('/api', requireAuth);
+    app.use('/api', (req, _res, next) => {
+      req.db = db;
+      req.uploadsDir = resolvedUploadsDir;
+      next();
+    });
+  }
 
   app.use('/api', createProjectionsRouter({ db }));
-  app.use('/api/holidays', createHolidaysRouter({ db, uploadsDir: resolvedUploadsDir }));
+  app.use(
+    '/api/holidays',
+    createHolidaysRouter({
+      db,
+      uploadsDir: resolvedUploadsDir,
+      allowVideoUploads: effectiveAllowVideoUploads,
+      uploadQuotaBytes: effectiveUploadQuotaBytes,
+    })
+  );
   app.use('/api/expenses', createExpensesRouter({ db }));
   app.use('/api/contributions', createContributionsRouter({ db }));
   app.use('/api/adjustments', createAdjustmentsRouter({ db }));
   app.use(
     '/api/settings',
-    createSettingsRouter({ db, sessionSecret, cookieSecure, loginRateLimitOptions })
+    createSettingsRouter({
+      db,
+      sessionSecret,
+      cookieSecure,
+      loginRateLimitOptions,
+      authMode: normalizedAuthMode,
+      uploadQuotaBytes: effectiveUploadQuotaBytes,
+    })
   );
-  app.use('/api/backups', createBackupsRouter({ db, loginRateLimitOptions }));
+  app.use(
+    '/api/backups',
+    createBackupsRouter({ db, loginRateLimitOptions, authMode: normalizedAuthMode })
+  );
   app.use('/api/activity', createActivityRouter({ db }));
   app.use('/api/fx', createFxRouter());
+
+  if (normalizedAuthMode === 'cloudflare') {
+    app.use(
+      '/api/admin',
+      createAdminRouter({
+        registryDb,
+        householdManager,
+        uploadQuotaBytes: effectiveUploadQuotaBytes,
+      })
+    );
+  }
 
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API endpoint not found' });

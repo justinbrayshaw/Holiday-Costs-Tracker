@@ -143,3 +143,36 @@ docker compose up -d --build
 ```
 
 Schema migrations run automatically on startup. Taking a quick `.db` backup from **Settings** beforehand is always recommended.
+
+---
+
+## Multi-Household Friends Mode (`AUTH_MODE=cloudflare`)
+
+To run a second, completely isolated multi-household instance for invited friends and couples behind Cloudflare Access (each household isolated in its own SQLite database under `./data-friends/households/<slug>/`):
+
+1. **Configure Cloudflare Zero Trust first (one-time):**
+   - Enable Email One-Time PIN (and optionally Google SSO) under **Settings → Authentication → Login methods**.
+   - Add a Cloudflare Tunnel Public Hostname pointing to `http://127.0.0.1:3300`.
+   - Create a dedicated Self-Hosted Cloudflare Access application (separate from any private family app), add your admin email and invited friends' emails to its **Allow** policy, and note the **Team Domain** and **AUD Tag**.
+2. **Prepare the isolated data directory & `.env.friends`:**
+   ```bash
+   mkdir -p data-friends
+   sudo chown -R 1000:1000 data-friends
+   cp .env.friends.example .env.friends
+   # Edit .env.friends with CF_ACCESS_TEAM_DOMAIN, CF_ACCESS_AUD, and ADMIN_EMAIL
+   ```
+3. **Build and launch independently of the private instance:**
+   ```bash
+   docker compose -p holiday-tracker-friends -f docker-compose.friends.yml up -d --build
+   ```
+4. **Daily backups for the friends instance:**
+   ```bash
+   ENV_FILE=.env.friends \
+   CONTAINER_NAME=holiday-costs-tracker-friends \
+   BACKUP_HOST_DIR=./data-friends/backups \
+   bash scripts/pi-backup.sh
+   ```
+5. **CLI helpers (optional SSH fallback):**
+   - Manage households/users: `docker exec holiday-costs-tracker-friends npm run households -- list`
+   - Reset credentials on an exported household `tracker.db` when migrating to standalone `passphrase` mode: `npm run db:set-credentials -- <access-id> <passphrase>`
+

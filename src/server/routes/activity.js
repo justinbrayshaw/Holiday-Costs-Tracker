@@ -4,10 +4,11 @@ import express from 'express';
  * Creates the read-only `/api/activity` router returning the 15 most recently
  * created or updated records across holidays, expenses, contributions, and adjustments.
  */
-export function createActivityRouter({ db }) {
+export function createActivityRouter({ db: fallbackDb = null } = {}) {
   const router = express.Router();
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    const db = req.db || fallbackDb;
     const rows = db
       .prepare(`
         SELECT * FROM (

@@ -357,13 +357,22 @@ async function tryCreatePreRestoreSnapshot(db) {
  * Creates the `/api/backups` router for SQLite `.db` snapshots, JSON exports,
  * guarded two-step JSON restore, UK-date CSVs, and RFC 5545 `.ics` calendar exports.
  */
-export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
+export function createBackupsRouter({
+  db: fallbackDb = null,
+  loginRateLimitOptions = {},
+  authMode = 'passphrase',
+} = {}) {
   const router = express.Router();
   const restoreLimiter = createLoginRateLimiter(loginRateLimitOptions);
+  const getDb = (req) => req.db || fallbackDb;
 
   router.get(
     '/database',
-    asyncHandler(async (_req, res) => {
+    asyncHandler(async (req, res) => {
+      if (authMode === 'cloudflare' && !req.user?.isAdmin) {
+        throw new HttpError(403, 'Raw database downloads are restricted to administrators');
+      }
+      const db = getDb(req);
       const today = todayIsoDate();
       const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hct-backup-'));
       const tempFile = path.join(tempDir, `${crypto.randomUUID()}.db`);
@@ -384,7 +393,8 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
     })
   );
 
-  router.get('/export.json', (_req, res) => {
+  router.get('/export.json', (req, res) => {
+    const db = getDb(req);
     const today = todayIsoDate();
     const settings = sanitizeSettings(db.prepare('SELECT * FROM app_settings WHERE id = 1').get());
     const holidays = db.prepare('SELECT * FROM holidays ORDER BY start_date ASC, id ASC').all();
@@ -417,6 +427,7 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
 
   // Step 1 of Guarded JSON Restore: validate payload & return side-by-side summary
   router.post('/restore/preview', (req, res) => {
+    const db = getDb(req);
     const rawBackup =
       req.body && typeof req.body === 'object' && 'backup' in req.body ? req.body.backup : req.body;
     const validated = validateBackupPayload(rawBackup, db);
@@ -443,22 +454,33 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
     '/restore',
     restoreLimiter,
     asyncHandler(async (req, res) => {
+      const db = getDb(req);
       if (req.body?.confirm !== true) {
         throw new HttpError(400, 'Explicit confirmation (confirm: true) is required to restore');
       }
 
-      const currentPassword = req.body?.current_password;
-      if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
-        throw new HttpError(400, 'Current passphrase is required to restore a backup');
-      }
+      if (authMode === 'cloudflare') {
+        const confirmText =
+          typeof req.body?.confirm_text === 'string' ? req.body.confirm_text.trim().toUpperCase() : '';
+        if (confirmText !== 'RESTORE') {
+          throw new HttpError(400, 'Type RESTORE to confirm replacing your household data');
+        }
+      } else {
+        const currentPassword = req.body?.current_password;
+        if (typeof currentPassword !== 'string' || currentPassword.length === 0) {
+          throw new HttpError(400, 'Current passphrase is required to restore a backup');
+        }
 
-      const authRow = db.prepare('SELECT username, password_hash FROM app_settings WHERE id = 1').get();
-      const matches = authRow && (await bcrypt.compare(currentPassword, authRow.password_hash));
-      if (!matches) {
-        req.loginRateLimit?.recordFailure();
-        throw new HttpError(401, 'Current passphrase is incorrect');
+        const authRow = db
+          .prepare('SELECT username, password_hash FROM app_settings WHERE id = 1')
+          .get();
+        const matches = authRow && (await bcrypt.compare(currentPassword, authRow.password_hash));
+        if (!matches) {
+          req.loginRateLimit?.recordFailure();
+          throw new HttpError(401, 'Current passphrase is incorrect');
+        }
+        req.loginRateLimit?.reset();
       }
-      req.loginRateLimit?.reset();
 
       const validated = validateBackupPayload(req.body?.backup, db);
       const preRestoreSnapshot = await tryCreatePreRestoreSnapshot(db);
@@ -588,6 +610,7 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
   );
 
   router.get('/csv/:table', (req, res) => {
+    const db = getDb(req);
     const { table } = req.params;
     const today = todayIsoDate();
     let csvContent = '';
@@ -715,6 +738,7 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
 
   // RFC 5545 Calendar Exports (.ics)
   router.get('/calendar/payments.ics', (req, res) => {
+    const db = getDb(req);
     const today = todayIsoDate();
     const plannedIds = parsePlannedIdsParam(req.query.plannedIds);
     const includedPlannedSet = new Set(plannedIds);
@@ -752,6 +776,7 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
   });
 
   router.get('/calendar/holidays.ics', (req, res) => {
+    const db = getDb(req);
     const today = todayIsoDate();
     const plannedIds = parsePlannedIdsParam(req.query.plannedIds);
     const includedPlannedSet = new Set(plannedIds);
@@ -784,6 +809,7 @@ export function createBackupsRouter({ db, loginRateLimitOptions = {} }) {
   });
 
   router.get('/calendar/holiday/:id.ics', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'holiday ID');
     const holiday = db.prepare('SELECT * FROM holidays WHERE id = ?').get(id);
     if (!holiday) throw new HttpError(404, 'Holiday not found');

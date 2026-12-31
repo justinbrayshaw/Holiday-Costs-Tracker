@@ -110,20 +110,64 @@ function inspectLatestBackup(backupDir) {
  * system health status, and credential rotation.
  */
 export function createSettingsRouter({
-  db,
+  db: fallbackDb = null,
   sessionSecret,
   cookieSecure,
   loginRateLimitOptions = {},
-}) {
+  authMode = 'passphrase',
+  uploadQuotaBytes = null,
+} = {}) {
   const router = express.Router();
   const credentialsLimiter = createLoginRateLimiter(loginRateLimitOptions);
+  const getDb = (req) => req.db || fallbackDb;
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    const db = getDb(req);
     const row = db.prepare('SELECT * FROM app_settings WHERE id = 1').get();
     res.json({ settings: sanitizeSettings(row) });
   });
 
-  router.get('/status', (_req, res) => {
+  router.get('/status', (req, res) => {
+    const db = getDb(req);
+    const counts = db
+      .prepare(`
+        SELECT
+          (SELECT COUNT(*) FROM holidays) AS holidays,
+          (SELECT COUNT(*) FROM expenses) AS expenses,
+          (SELECT COUNT(*) FROM savings_contributions) AS contributions,
+          (SELECT COUNT(*) FROM adjustments) AS adjustments
+      `)
+      .get();
+
+    const reconRow = db
+      .prepare(
+        "SELECT MAX(adjustment_date) AS last_date FROM adjustments WHERE type = 'Bank Reconciliation'"
+      )
+      .get();
+
+    const uploadsRow = db
+      .prepare(
+        'SELECT COUNT(*) AS fileCount, COALESCE(SUM(size_bytes), 0) AS totalSizeBytes FROM holiday_files'
+      )
+      .get();
+
+    const uploads = {
+      fileCount: uploadsRow?.fileCount ?? 0,
+      totalSizeBytes: uploadsRow?.totalSizeBytes ?? 0,
+      ...(uploadQuotaBytes && uploadQuotaBytes > 0 ? { quotaBytes: uploadQuotaBytes } : {}),
+    };
+
+    const isRestrictedCloudflareUser = authMode === 'cloudflare' && !req.user?.isAdmin;
+    if (isRestrictedCloudflareUser) {
+      return res.json({
+        status: {
+          counts,
+          uploads,
+          lastReconciledDate: reconRow?.last_date || null,
+        },
+      });
+    }
+
     let dbSizeBytes = null;
     let walSizeBytes = 0;
     const isFileDb = Boolean(db?.name && db.name !== ':memory:' && db.name !== '');
@@ -143,16 +187,6 @@ export function createSettingsRouter({
       }
     }
 
-    const counts = db
-      .prepare(`
-        SELECT
-          (SELECT COUNT(*) FROM holidays) AS holidays,
-          (SELECT COUNT(*) FROM expenses) AS expenses,
-          (SELECT COUNT(*) FROM savings_contributions) AS contributions,
-          (SELECT COUNT(*) FROM adjustments) AS adjustments
-      `)
-      .get();
-
     const migrationRow = db
       .prepare(
         'SELECT version, applied_at FROM _schema_migrations ORDER BY version DESC LIMIT 1'
@@ -162,30 +196,15 @@ export function createSettingsRouter({
       .prepare('SELECT COUNT(*) AS count FROM _schema_migrations')
       .get().count;
 
-    const reconRow = db
-      .prepare(
-        "SELECT MAX(adjustment_date) AS last_date FROM adjustments WHERE type = 'Bank Reconciliation'"
-      )
-      .get();
-
     const backupDir = resolveBackupDir(db);
     const latestBackup = inspectLatestBackup(backupDir);
 
-    const uploadsRow = db
-      .prepare(
-        'SELECT COUNT(*) AS fileCount, COALESCE(SUM(size_bytes), 0) AS totalSizeBytes FROM holiday_files'
-      )
-      .get();
-
-    res.json({
+    return res.json({
       status: {
         dbSizeBytes,
         walSizeBytes,
         counts,
-        uploads: {
-          fileCount: uploadsRow?.fileCount ?? 0,
-          totalSizeBytes: uploadsRow?.totalSizeBytes ?? 0,
-        },
+        uploads,
         schemaVersion: migrationRow?.version || null,
         migrationsApplied: migrationCount,
         lastReconciledDate: reconRow?.last_date || null,
@@ -195,6 +214,7 @@ export function createSettingsRouter({
   });
 
   router.put('/', (req, res) => {
+    const db = getDb(req);
     const metadata = loadSystemMetadata();
     const { minHorizonMonths, maxHorizonMonths } = metadata.projection;
 
@@ -258,6 +278,7 @@ export function createSettingsRouter({
   // In-app customization of Expense Categories and Adjustment Types stored in SQLite
   // (read-only container safe: config/system-metadata.json is never modified at runtime).
   router.put('/lists', (req, res) => {
+    const db = getDb(req);
     const row = db.prepare('SELECT metadata_json FROM app_settings WHERE id = 1').get();
     const nextMeta = parseSettingsMetadataJson(row?.metadata_json);
 
@@ -299,6 +320,10 @@ export function createSettingsRouter({
    * older cookies across other devices become invalid via the rotated fingerprint.
    */
   const updateCredentials = asyncHandler(async (req, res) => {
+    if (authMode === 'cloudflare') {
+      throw new HttpError(400, 'Sign-in credentials are managed by Cloudflare Access');
+    }
+    const db = getDb(req);
     const {
       current_password: currentPassword,
       new_username: newUsernameRaw,

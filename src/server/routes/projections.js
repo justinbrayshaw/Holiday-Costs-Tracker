@@ -205,10 +205,12 @@ function findLastReconciledDate(adjustments) {
 /**
  * Creates the `/api/metadata`, `/api/dashboard`, and `/api/projections` router.
  */
-export function createProjectionsRouter({ db }) {
+export function createProjectionsRouter({ db: fallbackDb = null } = {}) {
   const router = express.Router();
+  const getDb = (req) => req.db || fallbackDb;
 
-  router.get('/metadata', (_req, res) => {
+  router.get('/metadata', (req, res) => {
+    const db = getDb(req);
     const portalUrl = resolvePortalUrl();
     res.json({
       metadata: {
@@ -219,6 +221,7 @@ export function createProjectionsRouter({ db }) {
   });
 
   router.get('/dashboard', (req, res) => {
+    const db = getDb(req);
     const metadata = loadSystemMetadata();
     const { plannedIds, referenceDate, horizonMonths } = resolveProjectionQuery(req, metadata);
 
@@ -295,6 +298,7 @@ export function createProjectionsRouter({ db }) {
   });
 
   router.get('/projections', (req, res) => {
+    const db = getDb(req);
     const metadata = loadSystemMetadata();
     const {
       plannedIds,
@@ -364,6 +368,7 @@ export function createProjectionsRouter({ db }) {
   });
 
   router.get('/insights', (req, res) => {
+    const db = getDb(req);
     const metadata = loadSystemMetadata();
     const { plannedIds, referenceDate } = resolveProjectionQuery(req, metadata);
 

@@ -49,6 +49,7 @@ function activateOnKey(e, fn) {
  * with one-click Mark Paid & Google Calendar links, all 4 quick actions, and holiday summaries.
  */
 export default function DashboardPage({
+  householdId = null,
   plannedIds,
   onTogglePlannedId,
   onNavigate,
@@ -61,6 +62,33 @@ export default function DashboardPage({
   onOpenMarkPaid,
   refreshKey,
 }) {
+  const onboardingStorageKey = householdId
+    ? `hct_onboarding_dismissed_${householdId}`
+    : 'hct_onboarding_dismissed';
+  const [onboardingDismissed, setOnboardingDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(onboardingStorageKey) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      setOnboardingDismissed(localStorage.getItem(onboardingStorageKey) === '1');
+    } catch {
+      setOnboardingDismissed(false);
+    }
+  }, [onboardingStorageKey]);
+
+  const handleDismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    try {
+      localStorage.setItem(onboardingStorageKey, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -157,6 +185,34 @@ export default function DashboardPage({
   const lowestIsLow = lowest24m && !lowestIsNegative && lowest24m.closingBalancePence < lowThreshold;
 
   const reconStatus = formatReconciledStatus(lastReconciledDate, referenceDate);
+
+  const onboardingSteps = [
+    {
+      id: 'anchor',
+      label: 'Set your opening savings balance & anchor date',
+      done: settings.starting_balance_pence !== 0 || lastReconciledDate !== null,
+      actionLabel: 'Open Settings',
+      onAction: () => onNavigate('settings'),
+    },
+    {
+      id: 'contribution',
+      label: 'Add your monthly savings contribution',
+      done: activeMonthlyContributionPence > 0,
+      actionLabel: 'Add Saving Rule',
+      onAction: () => onNavigate('savings'),
+    },
+    {
+      id: 'holiday',
+      label: 'Add your first holiday to track costs',
+      done: holidaySummaries.length > 0,
+      actionLabel: 'Add Holiday',
+      onAction: () => onOpenAddHoliday(),
+    },
+  ];
+  const onboardingComplete =
+    onboardingSteps.every((s) => s.done) ||
+    (holidaySummaries.length > 0 && activeMonthlyContributionPence > 0);
+  const showOnboardingCard = !onboardingDismissed && !onboardingComplete;
 
   const handleJumpMonth = (monthKey) => {
     if (onOpenProjectionMonth) {
@@ -322,6 +378,64 @@ export default function DashboardPage({
         <InsightsPanel plannedIds={plannedIds} refreshKey={refreshKey} />
       ) : (
         <>
+          {/* Lightweight, dismissible first-run onboarding checklist for new ledgers */}
+          {showOnboardingCard && (
+            <section
+              aria-label="Getting started checklist"
+              className="rounded-xl border border-teal-200/90 bg-teal-50/50 p-4 sm:p-5 dark:border-teal-900/70 dark:bg-teal-950/25"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-teal-950 dark:text-teal-200">
+                    Welcome — get your holiday ledger set up in 3 quick steps
+                  </h2>
+                  <p className="mt-0.5 text-xs text-teal-900/75 dark:text-teal-300/80">
+                    Complete these basics so your 5-year balance projection reflects your real pot.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDismissOnboarding}
+                  className="rounded-md px-2 py-1 text-xs font-medium text-teal-800/80 hover:bg-teal-100/80 hover:text-teal-950 dark:text-teal-300/80 dark:hover:bg-teal-900/50"
+                >
+                  Dismiss
+                </button>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {onboardingSteps.map((step, idx) => (
+                  <div
+                    key={step.id}
+                    className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2.5 text-xs ${
+                      step.done
+                        ? 'border-emerald-200 bg-white/80 text-slate-500 line-through dark:border-emerald-900/60 dark:bg-[#121820]/70 dark:text-slate-400'
+                        : 'border-teal-200/80 bg-white text-slate-800 dark:border-slate-800 dark:bg-[#121820] dark:text-slate-200'
+                    }`}
+                  >
+                    <div className="flex min-w-0 items-center gap-2">
+                      {step.done ? (
+                        <CheckCircleIcon className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-teal-100 text-[10px] font-bold text-teal-900 dark:bg-teal-950 dark:text-teal-300">
+                          {idx + 1}
+                        </span>
+                      )}
+                      <span className="truncate font-medium">{step.label}</span>
+                    </div>
+                    {!step.done && (
+                      <button
+                        type="button"
+                        onClick={step.onAction}
+                        className="shrink-0 font-semibold text-teal-700 hover:text-teal-900 dark:text-teal-400 dark:hover:text-teal-200"
+                      >
+                        {step.actionLabel}
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
           {/* Architectural Unified KPI Strip */}
           <section
             aria-label="Key balance metrics"

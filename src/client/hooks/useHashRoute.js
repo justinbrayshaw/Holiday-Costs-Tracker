@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-export const VALID_TABS = ['dashboard', 'projections', 'holidays', 'savings', 'settings'];
+export const VALID_TABS = ['dashboard', 'projections', 'holidays', 'savings', 'settings', 'admin'];
 const VALID_TAB_SET = new Set(VALID_TABS);
 const POSITIVE_INT_RE = /^[1-9]\d*$/;
 

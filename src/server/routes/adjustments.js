@@ -78,10 +78,12 @@ function computeReconciliationPreview(db, body) {
 /**
  * Creates the `/api/adjustments` CRUD + bank reconciliation router.
  */
-export function createAdjustmentsRouter({ db }) {
+export function createAdjustmentsRouter({ db: fallbackDb = null } = {}) {
   const router = express.Router();
+  const getDb = (req) => req.db || fallbackDb;
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    const db = getDb(req);
     const rows = db
       .prepare('SELECT * FROM adjustments ORDER BY adjustment_date DESC, id DESC')
       .all();
@@ -89,6 +91,7 @@ export function createAdjustmentsRouter({ db }) {
   });
 
   router.post('/', (req, res) => {
+    const db = getDb(req);
     const metadata = loadEffectiveMetadata(db);
     const { adjustmentDate, type, amountPence, description, notes } = validateAdjustmentInput(
       req.body,
@@ -109,6 +112,7 @@ export function createAdjustmentsRouter({ db }) {
   });
 
   router.put('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'adjustment ID');
     const existing = db.prepare('SELECT id, type FROM adjustments WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Adjustment not found');
@@ -132,6 +136,7 @@ export function createAdjustmentsRouter({ db }) {
   });
 
   router.delete('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'adjustment ID');
     const info = db.prepare('DELETE FROM adjustments WHERE id = ?').run(id);
     if (info.changes === 0) throw new HttpError(404, 'Adjustment not found');
@@ -139,11 +144,13 @@ export function createAdjustmentsRouter({ db }) {
   });
 
   router.post('/reconcile/preview', (req, res) => {
+    const db = getDb(req);
     const { preview } = computeReconciliationPreview(db, req.body);
     res.json({ preview });
   });
 
   router.post('/reconcile', (req, res) => {
+    const db = getDb(req);
     const description = optionalString(req.body?.description, 200) || 'Bank balance reconciliation';
     const notes = optionalString(req.body?.notes, 2000);
     const { targetDate, preview } = computeReconciliationPreview(db, req.body);

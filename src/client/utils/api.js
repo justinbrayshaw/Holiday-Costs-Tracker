@@ -34,6 +34,9 @@ async function request(url, options = {}) {
   }
 
   const res = await fetch(url, config);
+  if (res.type === 'opaqueredirect') {
+    throw new AccessSessionExpiredError();
+  }
   const contentType = (res.headers.get('content-type') || '').toLowerCase();
   const isJson = contentType.includes('application/json');
   const data = isJson ? await res.json() : null;
@@ -271,4 +274,15 @@ export const api = {
   restoreBackup: (body) => request('/api/backups/restore', { method: 'POST', body }),
 
   getActivity: ({ signal } = {}) => request('/api/activity', { signal }),
+
+  getAdminOverview: ({ includeArchived = false, signal } = {}) =>
+    request(`/api/admin/overview${includeArchived ? '?includeArchived=1' : ''}`, { signal }),
+  createAdminHousehold: (body) => request('/api/admin/households', { method: 'POST', body }),
+  renameAdminHousehold: (id, body) =>
+    request(`/api/admin/households/${id}`, { method: 'PUT', body }),
+  archiveAdminHousehold: (id) =>
+    request(`/api/admin/households/${id}`, { method: 'DELETE' }),
+  createAdminUser: (body) => request('/api/admin/users', { method: 'POST', body }),
+  updateAdminUser: (id, body) => request(`/api/admin/users/${id}`, { method: 'PUT', body }),
+  deleteAdminUser: (id) => request(`/api/admin/users/${id}`, { method: 'DELETE' }),
 };

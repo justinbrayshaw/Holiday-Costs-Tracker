@@ -38,13 +38,27 @@ function buildContentDisposition(dispositionType, filename) {
   return `${dispositionType}; filename="${asciiFallback}"; filename*=UTF-8''${encoded}`;
 }
 
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.mov', '.webm']);
+
 /**
  * Attaches holiday file attachment routes (`GET/POST /:id/files`, `GET/DELETE /:id/files/:fileId`)
  * onto the `/api/holidays` Express router.
  */
-export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
+export function attachHolidayFileRoutes(
+  router,
+  {
+    db: fallbackDb = null,
+    uploadsDir: fallbackUploadsDir = null,
+    allowVideoUploads = true,
+    uploadQuotaBytes = null,
+  } = {}
+) {
+  const getDb = (req) => req.db || fallbackDb;
+  const getUploadsDir = (req) => req.uploadsDir || fallbackUploadsDir;
+
   // List all files attached to a holiday (overview video first, then alphabetical)
   router.get('/:id/files', (req, res) => {
+    const db = getDb(req);
     const holidayId = parsePositiveIntId(req.params.id, 'holiday ID');
     const holiday = db.prepare('SELECT id FROM holidays WHERE id = ?').get(holidayId);
     if (!holiday) throw new HttpError(404, 'Holiday not found');
@@ -65,6 +79,8 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
   router.post(
     '/:id/files',
     asyncHandler(async (req, res) => {
+      const db = getDb(req);
+      const uploadsDir = getUploadsDir(req);
       const holidayId = parsePositiveIntId(req.params.id, 'holiday ID');
       const holiday = db.prepare('SELECT id FROM holidays WHERE id = ?').get(holidayId);
       if (!holiday) throw new HttpError(404, 'Holiday not found');
@@ -81,6 +97,12 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
       }
 
       const { originalName, normalizedName, extLower } = sanitizeUploadFilename(rawFilename);
+      if (!allowVideoUploads && VIDEO_EXTENSIONS.has(extLower)) {
+        throw new HttpError(
+          400,
+          'Video uploads are disabled on this instance. Allowed: PDF documents and JPG, PNG, or WebP images.'
+        );
+      }
       const maxBytes = getMaxBytesForExtension(extLower);
 
       const contentLengthHeader = req.get('content-length');
@@ -89,6 +111,21 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
         if (Number.isFinite(declared) && declared > maxBytes) {
           const limitMb = Math.round(maxBytes / (1024 * 1024));
           throw new HttpError(413, `File exceeds the ${limitMb} MB size limit`);
+        }
+        if (uploadQuotaBytes && uploadQuotaBytes > 0 && Number.isFinite(declared)) {
+          const usedRow = db
+            .prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM holiday_files')
+            .get();
+          const replaceableRow = db
+            .prepare(
+              'SELECT COALESCE(SUM(size_bytes), 0) AS total FROM holiday_files WHERE holiday_id = ? AND normalized_name = ?'
+            )
+            .get(holidayId, normalizedName);
+          const projected = (usedRow?.total ?? 0) - (replaceableRow?.total ?? 0) + declared;
+          if (projected > uploadQuotaBytes) {
+            const quotaMb = Math.round(uploadQuotaBytes / (1024 * 1024));
+            throw new HttpError(413, `Upload exceeds your household's ${quotaMb} MB storage quota`);
+          }
         }
       }
 
@@ -108,7 +145,16 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
         if (!detected) {
           throw new HttpError(
             400,
-            'File content does not match an allowed video (MP4/WebM/MOV), PDF, or image (JPG/PNG/WebP) format'
+            allowVideoUploads
+              ? 'File content does not match an allowed video (MP4/WebM/MOV), PDF, or image (JPG/PNG/WebP) format'
+              : 'File content does not match an allowed PDF or image (JPG/PNG/WebP) format'
+          );
+        }
+
+        if (!allowVideoUploads && detected.kind === 'video') {
+          throw new HttpError(
+            400,
+            'Video uploads are disabled on this instance. Allowed: PDF documents and JPG, PNG, or WebP images.'
           );
         }
 
@@ -127,16 +173,31 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
             detected.kind === 'video'
               ? db
                   .prepare(
-                    `SELECT id, original_name, stored_name FROM holiday_files
+                    `SELECT id, original_name, stored_name, size_bytes FROM holiday_files
                      WHERE holiday_id = ? AND (kind = 'video' OR normalized_name = ?)`
                   )
                   .all(holidayId, normalizedName)
               : db
                   .prepare(
-                    `SELECT id, original_name, stored_name FROM holiday_files
+                    `SELECT id, original_name, stored_name, size_bytes FROM holiday_files
                      WHERE holiday_id = ? AND normalized_name = ?`
                   )
                   .all(holidayId, normalizedName);
+
+          if (uploadQuotaBytes && uploadQuotaBytes > 0) {
+            const usedRow = db
+              .prepare('SELECT COALESCE(SUM(size_bytes), 0) AS total FROM holiday_files')
+              .get();
+            const supersededBytes = superseded.reduce((sum, r) => sum + (r.size_bytes || 0), 0);
+            const projectedTotal = (usedRow?.total ?? 0) - supersededBytes + sizeBytes;
+            if (projectedTotal > uploadQuotaBytes) {
+              const quotaMb = Math.round(uploadQuotaBytes / (1024 * 1024));
+              throw new HttpError(
+                413,
+                `Upload exceeds your household's ${quotaMb} MB storage quota`
+              );
+            }
+          }
 
           for (const oldRow of superseded) {
             db.prepare('DELETE FROM holiday_files WHERE id = ?').run(oldRow.id);
@@ -193,6 +254,8 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
 
   // Stream an attached file (supports HTTP Range 206 requests for smooth video seeking)
   router.get('/:id/files/:fileId', (req, res) => {
+    const db = getDb(req);
+    const uploadsDir = getUploadsDir(req);
     const holidayId = parsePositiveIntId(req.params.id, 'holiday ID');
     const fileId = parsePositiveIntId(req.params.fileId, 'file ID');
 
@@ -277,6 +340,8 @@ export function attachHolidayFileRoutes(router, { db, uploadsDir }) {
 
   // Delete an uploaded file from both SQLite and disk
   router.delete('/:id/files/:fileId', (req, res) => {
+    const db = getDb(req);
+    const uploadsDir = getUploadsDir(req);
     const holidayId = parsePositiveIntId(req.params.id, 'holiday ID');
     const fileId = parsePositiveIntId(req.params.fileId, 'file ID');
 

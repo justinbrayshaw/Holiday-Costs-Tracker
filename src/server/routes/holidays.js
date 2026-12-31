@@ -59,11 +59,19 @@ function cloneExpenseMetadata(rawJson) {
 /**
  * Creates the `/api/holidays` CRUD, status transition, and holiday clone router.
  */
-export function createHolidaysRouter({ db, uploadsDir = null }) {
+export function createHolidaysRouter({
+  db: fallbackDb = null,
+  uploadsDir = null,
+  allowVideoUploads = true,
+  uploadQuotaBytes = null,
+} = {}) {
   const router = express.Router();
-  const resolvedUploadsDir = resolveUploadsDir(db, uploadsDir);
+  const fallbackUploadsDir = fallbackDb ? resolveUploadsDir(fallbackDb, uploadsDir) : uploadsDir;
+  const getDb = (req) => req.db || fallbackDb;
+  const getUploadsDir = (req) => req.uploadsDir || fallbackUploadsDir;
 
-  router.get('/', (_req, res) => {
+  router.get('/', (req, res) => {
+    const db = getDb(req);
     const rows = db
       .prepare(`
         SELECT
@@ -85,9 +93,15 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
     res.json({ holidays: rows });
   });
 
-  attachHolidayFileRoutes(router, { db, uploadsDir: resolvedUploadsDir });
+  attachHolidayFileRoutes(router, {
+    db: fallbackDb,
+    uploadsDir: fallbackUploadsDir,
+    allowVideoUploads,
+    uploadQuotaBytes,
+  });
 
   router.get('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'holiday ID');
     const holiday = db.prepare('SELECT * FROM holidays WHERE id = ?').get(id);
     if (!holiday) throw new HttpError(404, 'Holiday not found');
@@ -99,6 +113,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
   });
 
   router.post('/', (req, res) => {
+    const db = getDb(req);
     const metadata = loadSystemMetadata();
     const { name, destination, startDate, endDate, status, notes, budgetPence } =
       validateHolidayInput(req.body, metadata);
@@ -115,6 +130,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
   });
 
   router.put('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'holiday ID');
     const existing = db.prepare('SELECT * FROM holidays WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Holiday not found');
@@ -139,6 +155,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
   });
 
   router.patch('/:id/status', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'holiday ID');
     const existing = db.prepare('SELECT id FROM holidays WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Holiday not found');
@@ -159,6 +176,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
   // Clones a holiday as a new template, optionally copying expenses as Unpaid estimates
   // with due dates shifted by the exact day offset between old and new start dates.
   router.post('/:id/clone', (req, res) => {
+    const db = getDb(req);
     const sourceId = parsePositiveIntId(req.params.id, 'holiday ID');
     const source = db.prepare('SELECT * FROM holidays WHERE id = ?').get(sourceId);
     if (!source) throw new HttpError(404, 'Holiday not found');
@@ -251,6 +269,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
   });
 
   router.delete('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'holiday ID');
     const existing = db.prepare('SELECT id FROM holidays WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Holiday not found');
@@ -267,7 +286,7 @@ export function createHolidaysRouter({ db, uploadsDir = null }) {
     tx();
 
     // Remove any uploaded video/PDF/image files stored on disk for this holiday
-    removeHolidayUploadsDir(resolvedUploadsDir, id);
+    removeHolidayUploadsDir(getUploadsDir(req), id);
 
     res.json({ deleted: true, id });
   });

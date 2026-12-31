@@ -8,6 +8,7 @@ import {
   signSessionToken,
 } from '../middleware/auth.js';
 import { createLoginRateLimiter } from '../middleware/rateLimit.js';
+import { buildSessionFeatures } from '../utils/config.js';
 import { asyncHandler, HttpError } from '../utils/validation.js';
 
 /**
@@ -21,26 +22,94 @@ function constantTimeStringMatch(provided, expected) {
 }
 
 /**
- * Creates the `/api/auth` router handling session inspection, login, and logout.
+ * Creates the `/api/auth` router handling session inspection, login, and logout
+ * for both `passphrase` and `cloudflare` authentication modes.
  */
 export function createAuthRouter({
-  db,
+  db = null,
   sessionSecret,
   cookieSecure,
   loginRateLimitOptions = {},
-}) {
+  authMode = 'passphrase',
+  cloudflareResolver = null,
+  allowVideoUploads = true,
+  uploadQuotaBytes = null,
+} = {}) {
   const router = express.Router();
   const loginLimiter = createLoginRateLimiter(loginRateLimitOptions);
 
-  router.get('/session', (req, res) => {
-    const authenticated = isRequestAuthenticated(req, db, sessionSecret);
-    res.json({ authenticated });
-  });
+  router.get(
+    '/session',
+    asyncHandler(async (req, res) => {
+      if (authMode === 'cloudflare') {
+        const identity = await cloudflareResolver.resolveIdentity(req);
+        if (identity.status === 'authenticated') {
+          return res.json({
+            authenticated: true,
+            authMode: 'cloudflare',
+            user: identity.user,
+            features: buildSessionFeatures({
+              authMode: 'cloudflare',
+              isAdmin: identity.user.isAdmin,
+              allowVideoUploads,
+              uploadQuotaBytes,
+            }),
+          });
+        }
+        if (identity.status === 'denied') {
+          return res.json({
+            authenticated: false,
+            authMode: 'cloudflare',
+            accessDenied: true,
+            reason: identity.reason,
+            error: identity.error,
+            email: identity.email,
+            user: null,
+            features: buildSessionFeatures({
+              authMode: 'cloudflare',
+              isAdmin: false,
+              allowVideoUploads,
+              uploadQuotaBytes,
+            }),
+          });
+        }
+        return res.json({
+          authenticated: false,
+          authMode: 'cloudflare',
+          accessDenied: false,
+          user: null,
+          features: buildSessionFeatures({
+            authMode: 'cloudflare',
+            isAdmin: false,
+            allowVideoUploads,
+            uploadQuotaBytes,
+          }),
+        });
+      }
+
+      const authenticated = isRequestAuthenticated(req, db, sessionSecret);
+      return res.json({
+        authenticated,
+        authMode: 'passphrase',
+        user: null,
+        features: buildSessionFeatures({
+          authMode: 'passphrase',
+          isAdmin: false,
+          allowVideoUploads,
+          uploadQuotaBytes,
+        }),
+      });
+    })
+  );
 
   router.post(
     '/login',
     loginLimiter,
     asyncHandler(async (req, res) => {
+      if (authMode === 'cloudflare') {
+        throw new HttpError(400, 'Sign-in is handled by Cloudflare Access');
+      }
+
       const { username, password } = req.body || {};
       if (
         typeof username !== 'string' ||
@@ -85,8 +154,11 @@ export function createAuthRouter({
   );
 
   router.post('/logout', (_req, res) => {
+    if (authMode === 'cloudflare') {
+      return res.json({ authenticated: false, logoutUrl: '/cdn-cgi/access/logout' });
+    }
     clearSessionCookie(res, { secure: cookieSecure });
-    res.json({ authenticated: false });
+    return res.json({ authenticated: false });
   });
 
   return router;

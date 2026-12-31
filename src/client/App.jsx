@@ -15,6 +15,7 @@ import {
   PiggyBankIcon,
   PlusIcon,
   SettingsIcon,
+  ShieldIcon,
   SunIcon,
   TrendingUpIcon,
 } from './components/Icons.jsx';
@@ -24,6 +25,7 @@ import ProjectionsPage from './pages/ProjectionsPage.jsx';
 import HolidaysExpensesPage from './pages/HolidaysExpensesPage.jsx';
 import SavingsAdjustmentsPage from './pages/SavingsAdjustmentsPage.jsx';
 import SettingsPage from './pages/SettingsPage.jsx';
+import AdminPage from './pages/AdminPage.jsx';
 import HolidayModal from './components/HolidayModal.jsx';
 import ExpenseModal from './components/ExpenseModal.jsx';
 import MarkPaidModal from './components/MarkPaidModal.jsx';
@@ -95,6 +97,24 @@ function ThemeToggleButton({ theme, isDark, onCycle }) {
  * Private Ledger desktop sidebar with live projected balance, theme preference,
  * global entity modals, toasts, and cross-page data refresh.
  */
+const DEFAULT_FEATURES = {
+  allowVideoUploads: true,
+  uploadQuotaBytes: null,
+  canDownloadDb: true,
+  canManageCredentials: true,
+  restoreConfirmationMode: 'passphrase',
+};
+
+function readStoredPlannedIds(storageKey) {
+  try {
+    const saved = localStorage.getItem(storageKey);
+    const parsed = saved ? JSON.parse(saved) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
 export default function App() {
   const { theme, isDark, cycleTheme } = useTheme();
   const toast = useToast();
@@ -104,6 +124,10 @@ export default function App() {
   const [authChecked, setAuthChecked] = useState(false);
   const [authenticated, setAuthenticated] = useState(false);
   const [accessExpired, setAccessExpired] = useState(false);
+  const [authMode, setAuthMode] = useState('passphrase');
+  const [currentUser, setCurrentUser] = useState(null);
+  const [features, setFeatures] = useState(DEFAULT_FEATURES);
+  const [accessDenied, setAccessDenied] = useState(null);
 
   const [metadata, setMetadata] = useState(null);
   const [settings, setSettings] = useState(null);
@@ -111,15 +135,15 @@ export default function App() {
   const [sidebarBalance, setSidebarBalance] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
 
-  const [plannedIds, setPlannedIds] = useState(() => {
-    try {
-      const saved = localStorage.getItem('hct_planned_ids');
-      const parsed = saved ? JSON.parse(saved) : [];
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  });
+  const plannedStorageKey = currentUser?.householdId
+    ? `hct_planned_ids_${currentUser.householdId}`
+    : 'hct_planned_ids';
+
+  const [plannedIds, setPlannedIds] = useState(() => readStoredPlannedIds('hct_planned_ids'));
+
+  useEffect(() => {
+    setPlannedIds(readStoredPlannedIds(plannedStorageKey));
+  }, [plannedStorageKey]);
 
   // Global modal states
   const [focusProjectionMonth, setFocusProjectionMonth] = useState(null);
@@ -140,22 +164,39 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('hct_planned_ids', JSON.stringify(plannedIds));
+      localStorage.setItem(plannedStorageKey, JSON.stringify(plannedIds));
     } catch {
       // ignore storage errors
     }
-  }, [plannedIds]);
+  }, [plannedIds, plannedStorageKey]);
 
   useEffect(() => {
     setUnauthorizedHandler(() => {
+      if (authMode === 'cloudflare') {
+        setAccessExpired(true);
+      }
       setAuthenticated(false);
     });
-  }, []);
+  }, [authMode]);
 
   const checkSession = useCallback(async () => {
     try {
       const res = await api.getSession();
       setAccessExpired(false);
+      setAuthMode(res.authMode || 'passphrase');
+      setCurrentUser(res.user || null);
+      setFeatures({ ...DEFAULT_FEATURES, ...(res.features || {}) });
+      if (res.accessDenied) {
+        setAccessDenied({
+          reason: res.reason || 'not_assigned',
+          error:
+            res.error ||
+            'Your account has not been assigned to a household yet. Please contact the administrator.',
+          email: res.email || null,
+        });
+      } else {
+        setAccessDenied(null);
+      }
       setAuthenticated(Boolean(res.authenticated));
     } catch (err) {
       if (err instanceof AccessSessionExpiredError) {
@@ -275,6 +316,10 @@ export default function App() {
   }, []);
 
   const handleLogout = async () => {
+    if (authMode === 'cloudflare') {
+      window.location.assign('/cdn-cgi/access/logout');
+      return;
+    }
     try {
       await api.logout();
     } catch {
@@ -292,15 +337,53 @@ export default function App() {
     return <AppBootSkeleton />;
   }
 
-  if (accessExpired) {
+  if (accessDenied) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-canvas px-4 dark:bg-[#0b0f14]">
+        <div className="w-full max-w-md rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm dark:border-amber-900/60 dark:bg-[#121820]">
+          <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            <ShieldIcon className="h-5 w-5" />
+          </div>
+          <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+            {accessDenied.reason === 'inactive' ? 'Account inactive' : 'Account not yet assigned'}
+          </h1>
+          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">{accessDenied.error}</p>
+          {accessDenied.email && (
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              Signed in as <span className="font-medium text-slate-700 dark:text-slate-200">{accessDenied.email}</span>
+            </p>
+          )}
+          <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800"
+            >
+              Check again
+            </button>
+            <a
+              href="/cdn-cgi/access/logout"
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+            >
+              Sign out
+            </a>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (accessExpired || (!authenticated && authMode === 'cloudflare')) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-canvas px-4 dark:bg-[#0b0f14]">
         <div className="w-full max-w-sm rounded-2xl border border-amber-200 bg-white p-6 text-center shadow-sm dark:border-amber-900/60 dark:bg-[#121820]">
           <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Session expired
+            {accessExpired ? 'Session expired' : 'Sign in required'}
           </h1>
           <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
-            Your edge access session has expired. Reload the page to sign in again.
+            {accessExpired
+              ? 'Your edge access session has expired. Reload the page to sign in again.'
+              : 'Reload the page to authenticate via Cloudflare Access.'}
           </p>
           <button
             type="button"
@@ -322,11 +405,18 @@ export default function App() {
         onCycleTheme={cycleTheme}
         onLoginSuccess={() => {
           setAuthenticated(true);
+          checkSession();
           triggerRefresh();
         }}
       />
     );
   }
+
+  const navItems = currentUser?.isAdmin
+    ? [...NAV_ITEMS, { id: 'admin', label: 'Admin', shortLabel: 'Admin', Icon: ShieldIcon }]
+    : NAV_ITEMS;
+  const effectiveActiveTab =
+    activeTab === 'admin' && !currentUser?.isAdmin ? 'dashboard' : activeTab;
 
   const sidebarRecon = sidebarBalance
     ? formatReconciledStatus(sidebarBalance.lastReconciledDate, sidebarBalance.referenceDate)
@@ -364,15 +454,15 @@ export default function App() {
                 Holiday Ledger
               </div>
               <div className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">
-                Shared savings pot
+                {currentUser?.householdName || 'Shared savings pot'}
               </div>
             </div>
           </button>
         </div>
 
         <nav className="flex flex-1 flex-col gap-1" aria-label="Primary navigation">
-          {NAV_ITEMS.map(({ id, label, Icon }) => {
-            const isActive = activeTab === id;
+          {navItems.map(({ id, label, Icon }) => {
+            const isActive = effectiveActiveTab === id;
             return (
               <button
                 key={id}
@@ -474,6 +564,15 @@ export default function App() {
             </span>
           </button>
 
+          {currentUser && (
+            <div
+              title={currentUser.email}
+              className="truncate px-3 pt-1 text-[11px] font-medium text-slate-400 dark:text-slate-500"
+            >
+              Signed in as {currentUser.displayName}
+            </div>
+          )}
+
           <button
             type="button"
             onClick={handleLogout}
@@ -555,8 +654,9 @@ export default function App() {
 
         {/* Main Content */}
         <main className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 lg:px-7 lg:py-8 xl:px-9">
-          {activeTab === 'dashboard' && (
+          {effectiveActiveTab === 'dashboard' && (
             <DashboardPage
+              householdId={currentUser?.householdId ?? null}
               plannedIds={plannedIds}
               onTogglePlannedId={handleTogglePlannedId}
               onNavigate={setActiveTab}
@@ -582,7 +682,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'projections' && (
+          {effectiveActiveTab === 'projections' && (
             <ProjectionsPage
               defaultHorizonMonths={settings?.default_horizon_months ?? null}
               plannedIds={plannedIds}
@@ -614,9 +714,10 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'holidays' && (
+          {effectiveActiveTab === 'holidays' && (
             <HolidaysExpensesPage
               metadata={metadata}
+              features={features}
               startingBalanceDate={settings?.starting_balance_date ?? null}
               focusedBucket={focusedBucket}
               onChangeFocusedBucket={setFocusedBucket}
@@ -670,7 +771,7 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'savings' && (
+          {effectiveActiveTab === 'savings' && (
             <SavingsAdjustmentsPage
               startingBalanceDate={settings?.starting_balance_date ?? null}
               onOpenAddAdjustment={() => setAdjustmentModal({ open: true, adjustment: null })}
@@ -681,13 +782,18 @@ export default function App() {
             />
           )}
 
-          {activeTab === 'settings' && (
+          {effectiveActiveTab === 'settings' && (
             <SettingsPage
               plannedIds={plannedIds}
               metadata={metadata}
+              features={features}
               onDataChanged={triggerRefresh}
               refreshKey={refreshKey}
             />
+          )}
+
+          {effectiveActiveTab === 'admin' && currentUser?.isAdmin && (
+            <AdminPage currentUser={currentUser} />
           )}
         </main>
       </div>
@@ -695,10 +801,12 @@ export default function App() {
       {/* Mobile / Tablet Bottom Navigation with Safe Area Inset */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-hairline bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden dark:border-slate-800 dark:bg-[#121820]/95"
+        className={`fixed inset-x-0 bottom-0 z-30 grid ${
+          navItems.length === 6 ? 'grid-cols-6' : 'grid-cols-5'
+        } border-t border-hairline bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xs lg:hidden dark:border-slate-800 dark:bg-[#121820]/95`}
       >
-        {NAV_ITEMS.map(({ id, shortLabel, Icon }) => {
-          const isActive = activeTab === id;
+        {navItems.map(({ id, shortLabel, Icon }) => {
+          const isActive = effectiveActiveTab === id;
           return (
             <button
               key={id}

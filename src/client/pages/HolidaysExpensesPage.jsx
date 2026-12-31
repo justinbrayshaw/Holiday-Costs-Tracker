@@ -206,6 +206,7 @@ function ExpenseMetaChips({ expense, onCopyRef }) {
  */
 export default function HolidaysExpensesPage({
   metadata,
+  features = null,
   startingBalanceDate = null,
   focusedBucket,
   onChangeFocusedBucket,
@@ -2018,6 +2019,8 @@ export default function HolidaysExpensesPage({
         isOpen={Boolean(uploadTarget)}
         onClose={() => setUploadTarget(null)}
         holiday={uploadTarget}
+        allowVideoUploads={features?.allowVideoUploads !== false}
+        uploadQuotaBytes={features?.uploadQuotaBytes ?? null}
         existingFiles={
           uploadTarget && selectedHoliday && uploadTarget.id === selectedHoliday.id
             ? holidayFiles

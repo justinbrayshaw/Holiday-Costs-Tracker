@@ -188,10 +188,12 @@ function fetchExpenseById(db, id) {
 /**
  * Creates the `/api/expenses` CRUD, batch insert, bulk operations, and payment-toggle router.
  */
-export function createExpensesRouter({ db }) {
+export function createExpensesRouter({ db: fallbackDb = null } = {}) {
   const router = express.Router();
+  const getDb = (req) => req.db || fallbackDb;
 
   router.get('/', (req, res) => {
+    const db = getDb(req);
     const conditions = [];
     const params = [];
 
@@ -228,6 +230,7 @@ export function createExpensesRouter({ db }) {
 
   // Batch create 2–24 expenses atomically (Deposit + Balance splits, Repeat Annually).
   router.post('/batch', (req, res) => {
+    const db = getDb(req);
     const rawItems = req.body?.expenses;
     if (!Array.isArray(rawItems) || rawItems.length < 2 || rawItems.length > 24) {
       throw new HttpError(400, 'expenses must be an array containing between 2 and 24 items');
@@ -270,6 +273,7 @@ export function createExpensesRouter({ db }) {
 
   // Bulk operations on selected expense rows: mark_paid, move, shift_dates, delete.
   router.post('/bulk', (req, res) => {
+    const db = getDb(req);
     const action = requireOneOf(
       req.body?.action,
       ['mark_paid', 'move', 'shift_dates', 'delete'],
@@ -384,6 +388,7 @@ export function createExpensesRouter({ db }) {
   });
 
   router.post('/', (req, res) => {
+    const db = getDb(req);
     const metadata = loadEffectiveMetadata(db);
     const data = validateExpenseInput(req.body, db, metadata);
 
@@ -411,6 +416,7 @@ export function createExpensesRouter({ db }) {
   });
 
   router.put('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'expense ID');
     const existing = db
       .prepare('SELECT id, category, metadata_json FROM expenses WHERE id = ?')
@@ -450,6 +456,7 @@ export function createExpensesRouter({ db }) {
   });
 
   router.patch('/:id/toggle-paid', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'expense ID');
     const existing = db.prepare('SELECT * FROM expenses WHERE id = ?').get(id);
     if (!existing) throw new HttpError(404, 'Expense not found');
@@ -485,6 +492,7 @@ export function createExpensesRouter({ db }) {
   });
 
   router.delete('/:id', (req, res) => {
+    const db = getDb(req);
     const id = parsePositiveIntId(req.params.id, 'expense ID');
     const info = db.prepare('DELETE FROM expenses WHERE id = ?').run(id);
     if (info.changes === 0) throw new HttpError(404, 'Expense not found');

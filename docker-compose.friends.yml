@@ -1,0 +1,37 @@
+services:
+  holiday-tracker-friends:
+    build: .
+    container_name: holiday-costs-tracker-friends
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3300:3300"
+    env_file:
+      - .env.friends
+    environment:
+      NODE_ENV: production
+      PORT: 3300
+      AUTH_MODE: cloudflare
+      DATA_DIR: /data
+      TZ: Europe/London
+    volumes:
+      - ./data-friends:/data
+    networks:
+      - holiday_friends_net
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    pids_limit: 100
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
+networks:
+  holiday_friends_net:
+    driver: bridge

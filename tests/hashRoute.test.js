@@ -10,6 +10,7 @@ describe('useHashRoute pure URL hash parsing & formatting', () => {
     expect(parseHashRoute('#/projections')).toEqual({ tab: 'projections', bucket: 'all' });
     expect(parseHashRoute('#/savings')).toEqual({ tab: 'savings', bucket: 'all' });
     expect(parseHashRoute('#/settings')).toEqual({ tab: 'settings', bucket: 'all' });
+    expect(parseHashRoute('#/admin')).toEqual({ tab: 'admin', bucket: 'all' });
     expect(parseHashRoute('#/unknown/path')).toEqual({ tab: 'dashboard', bucket: 'all' });
     expect(parseHashRoute('#/SETTINGS/')).toEqual({ tab: 'settings', bucket: 'all' });
   });
@@ -36,6 +37,7 @@ describe('useHashRoute pure URL hash parsing & formatting', () => {
     expect(formatHashRoute('holidays', 'invalid')).toBe('#/holidays');
     expect(formatHashRoute('savings')).toBe('#/savings');
     expect(formatHashRoute('settings')).toBe('#/settings');
+    expect(formatHashRoute('admin')).toBe('#/admin');
     expect(formatHashRoute('bogus')).toBe('#/dashboard');
   });
 

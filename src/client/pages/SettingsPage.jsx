@@ -3,6 +3,7 @@ import { api, downloadApiFile } from '../utils/api.js';
 import UkDateInput from '../components/UkDateInput.jsx';
 import PasswordInput from '../components/PasswordInput.jsx';
 import RestoreBackupModal from '../components/RestoreBackupModal.jsx';
+import ProgressBar from '../components/ProgressBar.jsx';
 import { SettingsFormSkeleton, SkeletonBlock } from '../components/Skeleton.jsx';
 import { useToast } from '../components/ToastProvider.jsx';
 import {
@@ -174,7 +175,16 @@ function TagListEditor({
  * in-app category/adjustment type management, backups/CSV/calendar exports,
  * and guarded two-step JSON backup restore.
  */
-export default function SettingsPage({ plannedIds = [], metadata = null, onDataChanged, refreshKey = 0 }) {
+export default function SettingsPage({
+  plannedIds = [],
+  metadata = null,
+  features = null,
+  onDataChanged,
+  refreshKey = 0,
+}) {
+  const canManageCredentials = features?.canManageCredentials !== false;
+  const canDownloadDb = features?.canDownloadDb !== false;
+  const restoreConfirmationMode = features?.restoreConfirmationMode || 'passphrase';
   const toast = useToast();
   const [startingBalance, setStartingBalance] = useState('');
   const [startingDate, setStartingDate] = useState('');
@@ -416,8 +426,9 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
           Settings &amp; backups
         </h1>
         <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Configure your opening balance anchor, projected AER, categories, shared credentials, and
-          backups.
+          {canManageCredentials
+            ? 'Configure your opening balance anchor, projected AER, categories, shared credentials, and backups.'
+            : 'Configure your opening balance anchor, projected AER, categories, exports, and backups.'}
         </p>
       </div>
 
@@ -426,7 +437,9 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
         <div className="flex items-center gap-2">
           <DatabaseIcon className="h-4 w-4 text-teal-700 dark:text-teal-400" />
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-            Database &amp; Backup Health
+            {sysStatus && sysStatus.dbSizeBytes === undefined
+              ? 'Household Ledger Summary'
+              : 'Database & Backup Health'}
           </h2>
         </div>
 
@@ -437,67 +450,134 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
             ))}
           </div>
         ) : sysStatus ? (
-          <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
-              <div className="text-slate-500 dark:text-slate-400">Database &amp; Uploads</div>
-              <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                {formatBytes(sysStatus.dbSizeBytes)}
-                {sysStatus.uploads && sysStatus.uploads.fileCount > 0 && (
-                  <span className="ml-1.5 text-xs font-normal text-slate-500 dark:text-slate-400">
-                    + {formatBytes(sysStatus.uploads.totalSizeBytes)} ({sysStatus.uploads.fileCount}{' '}
-                    {sysStatus.uploads.fileCount === 1 ? 'file' : 'files'})
-                  </span>
+          sysStatus.dbSizeBytes === undefined ? (
+            <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-3">
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Records Stored</div>
+                <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                  {sysStatus.counts.holidays} trips · {sysStatus.counts.expenses} expenses
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {sysStatus.counts.contributions} rules · {sysStatus.counts.adjustments} adjustments
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Last Reconciliation</div>
+                <div
+                  className={`mt-1 text-sm font-semibold ${
+                    reconStatus?.isStale
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {sysStatus.lastReconciledDate ? isoToUk(sysStatus.lastReconciledDate) : 'Never'}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {reconStatus?.label}
+                </div>
+              </div>
+
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Attachments Storage</div>
+                <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                  {formatBytes(sysStatus.uploads?.totalSizeBytes || 0)}
+                  {sysStatus.uploads?.quotaBytes
+                    ? ` / ${formatBytes(sysStatus.uploads.quotaBytes)}`
+                    : ''}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {sysStatus.uploads?.fileCount || 0}{' '}
+                  {(sysStatus.uploads?.fileCount || 0) === 1 ? 'file' : 'files'} attached
+                </div>
+                {sysStatus.uploads?.quotaBytes > 0 && (
+                  <div className="mt-2">
+                    <ProgressBar
+                      percent={Math.min(
+                        100,
+                        Math.round(
+                          ((sysStatus.uploads.totalSizeBytes || 0) / sysStatus.uploads.quotaBytes) *
+                            100
+                        )
+                      )}
+                      heightClass="h-1.5"
+                      tone={
+                        (sysStatus.uploads.totalSizeBytes || 0) / sysStatus.uploads.quotaBytes >= 0.9
+                          ? 'rose'
+                          : (sysStatus.uploads.totalSizeBytes || 0) / sysStatus.uploads.quotaBytes >=
+                              0.75
+                            ? 'amber'
+                            : 'teal'
+                      }
+                      label="Attachment storage usage"
+                    />
+                  </div>
                 )}
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                Schema: {sysStatus.schemaVersion?.replace('.sql', '') || '—'}
-              </div>
             </div>
+          ) : (
+            <div className="mt-3 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Database &amp; Uploads</div>
+                <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                  {formatBytes(sysStatus.dbSizeBytes)}
+                  {sysStatus.uploads && sysStatus.uploads.fileCount > 0 && (
+                    <span className="ml-1.5 text-xs font-normal text-slate-500 dark:text-slate-400">
+                      + {formatBytes(sysStatus.uploads.totalSizeBytes)} ({sysStatus.uploads.fileCount}{' '}
+                      {sysStatus.uploads.fileCount === 1 ? 'file' : 'files'})
+                    </span>
+                  )}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  Schema: {sysStatus.schemaVersion?.replace('.sql', '') || '—'}
+                </div>
+              </div>
 
-            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
-              <div className="text-slate-500 dark:text-slate-400">Records Stored</div>
-              <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
-                {sysStatus.counts.holidays} trips · {sysStatus.counts.expenses} expenses
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Records Stored</div>
+                <div className="mt-1 text-sm font-semibold text-slate-900 tabular-nums dark:text-slate-100">
+                  {sysStatus.counts.holidays} trips · {sysStatus.counts.expenses} expenses
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
+                  {sysStatus.counts.contributions} rules · {sysStatus.counts.adjustments} adjustments
+                </div>
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">
-                {sysStatus.counts.contributions} rules · {sysStatus.counts.adjustments} adjustments
-              </div>
-            </div>
 
-            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
-              <div className="text-slate-500 dark:text-slate-400">Last Reconciliation</div>
-              <div
-                className={`mt-1 text-sm font-semibold ${
-                  reconStatus?.isStale
-                    ? 'text-amber-700 dark:text-amber-300'
-                    : 'text-emerald-700 dark:text-emerald-400'
-                }`}
-              >
-                {sysStatus.lastReconciledDate ? isoToUk(sysStatus.lastReconciledDate) : 'Never'}
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Last Reconciliation</div>
+                <div
+                  className={`mt-1 text-sm font-semibold ${
+                    reconStatus?.isStale
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-emerald-700 dark:text-emerald-400'
+                  }`}
+                >
+                  {sysStatus.lastReconciledDate ? isoToUk(sysStatus.lastReconciledDate) : 'Never'}
+                </div>
+                <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                  {reconStatus?.label}
+                </div>
               </div>
-              <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                {reconStatus?.label}
-              </div>
-            </div>
 
-            <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
-              <div className="text-slate-500 dark:text-slate-400">Latest Local Backup</div>
-              <div className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
-                {sysStatus.latestBackup
-                  ? new Date(sysStatus.latestBackup.modifiedAt).toLocaleDateString('en-GB')
-                  : 'None detected'}
-              </div>
-              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                {sysStatus.latestBackup
-                  ? `${sysStatus.latestBackup.totalBackups} snapshot(s) · ${formatBytes(sysStatus.latestBackup.sizeBytes)}`
-                  : 'Use manual download or Pi cron'}
+              <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/70">
+                <div className="text-slate-500 dark:text-slate-400">Latest Local Backup</div>
+                <div className="mt-1 truncate text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  {sysStatus.latestBackup
+                    ? new Date(sysStatus.latestBackup.modifiedAt).toLocaleDateString('en-GB')
+                    : 'None detected'}
+                </div>
+                <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                  {sysStatus.latestBackup
+                    ? `${sysStatus.latestBackup.totalBackups} snapshot(s) · ${formatBytes(sysStatus.latestBackup.sizeBytes)}`
+                    : 'Use manual download or Pi cron'}
+                </div>
               </div>
             </div>
-          </div>
+          )
         ) : null}
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className={canManageCredentials ? 'grid grid-cols-1 gap-6 lg:grid-cols-2' : 'grid grid-cols-1 gap-6'}>
         {/* Starting Balance & Projection Defaults */}
         <form
           onSubmit={handleSaveSettings}
@@ -629,7 +709,8 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
           )}
         </form>
 
-        {/* Update Shared Credentials */}
+        {/* Update Shared Credentials (passphrase mode only) */}
+        {canManageCredentials && (
         <form
           onSubmit={handleUpdateCredentials}
           className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900"
@@ -734,6 +815,7 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
             </button>
           </div>
         </form>
+        )}
       </div>
 
       {/* In-App Categories & Adjustment Types Editor */}
@@ -799,8 +881,9 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
           Manual Backups, Exports &amp; Restore
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Download a complete SQLite database snapshot for safekeeping, export CSV/calendar files,
-          or restore from a previous JSON backup.
+          {canDownloadDb
+            ? 'Download a complete SQLite database snapshot for safekeeping, export CSV/calendar files, or restore from a previous JSON backup.'
+            : 'Download a complete JSON export for safekeeping or portability, export CSV/calendar files, or restore from a previous JSON backup.'}
         </p>
 
         {exportErr && (
@@ -810,22 +893,28 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
         )}
 
         <div className="mt-4 flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={downloadingKey !== ''}
-            onClick={() => handleDownload('db', '/api/backups/database', 'holiday-tracker-backup.db')}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
-          >
-            <DownloadIcon className="h-4 w-4" />
-            {downloadingKey === 'db' ? 'Preparing .db...' : 'Download SQLite Backup (.db)'}
-          </button>
+          {canDownloadDb && (
+            <button
+              type="button"
+              disabled={downloadingKey !== ''}
+              onClick={() => handleDownload('db', '/api/backups/database', 'holiday-tracker-backup.db')}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              <DownloadIcon className="h-4 w-4" />
+              {downloadingKey === 'db' ? 'Preparing .db...' : 'Download SQLite Backup (.db)'}
+            </button>
+          )}
           <button
             type="button"
             disabled={downloadingKey !== ''}
             onClick={() =>
               handleDownload('json', '/api/backups/export.json', 'holiday-tracker-export.json')
             }
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className={`inline-flex items-center gap-1.5 rounded-lg px-4 py-2 text-sm font-medium disabled:opacity-50 ${
+              canDownloadDb
+                ? 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
+                : 'bg-teal-700 text-white hover:bg-teal-800'
+            }`}
           >
             <DownloadIcon className="h-4 w-4" />
             {downloadingKey === 'json' ? 'Preparing JSON...' : 'Download Full JSON'}
@@ -933,8 +1022,9 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
                 Restore from JSON Backup
               </div>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Upload an exported <code>.json</code> file to preview changes before confirming with
-                your passphrase. Login credentials are never overwritten.
+                {restoreConfirmationMode === 'typed'
+                  ? 'Upload an exported .json file to preview changes before typing RESTORE to confirm. Only your household ledger is affected.'
+                  : 'Upload an exported .json file to preview changes before confirming with your passphrase. Login credentials are never overwritten.'}
               </p>
             </div>
             <div>
@@ -971,6 +1061,7 @@ export default function SettingsPage({ plannedIds = [], metadata = null, onDataC
         onClose={() => setRestoreModalState({ open: false, backup: null, preview: null })}
         backupPayload={restoreModalState.backup}
         preview={restoreModalState.preview}
+        confirmationMode={restoreConfirmationMode}
         onRestored={(res) => {
           onDataChanged();
           toast.success(
